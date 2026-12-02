@@ -4,6 +4,28 @@ __pycache__/
 .DS_Store
 .env
 .env.*
+
+# no dataset files in this public repo
+# ADNI and OASIS-3 data use agreements do not allow sharing the data.
+# all data, results and figures made from the data stay on our own computers.
 data/raw/
-results/
 data/processed/
+results/
+figures/
+poster_figures/
+
+# safety net: never commit data-type files, wherever they are
+*.mat
+*.nii
+*.nii.gz
+*.dcm
+*.csv
+*.tsv
+*.xlsx
+*.xls
+*.json
+*.npy
+*.npz
+*.pt
+*.pkl
+*.zip

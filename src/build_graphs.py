@@ -5,128 +5,81 @@ from torch_geometric.data import Data
 from load_dataset import load_dataset
 
 
-# the old fixed cutoffs from our proposal (|r| = 0.5)
-# we keep these so we can compare against the new data-driven cutoffs
+# original cutoff from the proposal, kept for comparison
 FIXED_THRESHOLDS = {"positive": 0.5, "negative": -0.5}
+
+NODE_FEATURE_TYPES = ["identity", "profile", "split_profile"]
 
 
 def compute_thresholds(matrices):
-    """
-    Finds the cutoffs that split strong and weak connections
-    using the data itself instead of a fixed number.
-
-    We look at every connection of every subject we are given
-    and take the median of the positive correlations and the
-    median of the negative correlations separately.
-
-    Half the positive edges end up "high" and half "low",
-    and the same for the negative edges.
-    This makes the splitting work for any dataset,
-    not just this one.
-
-    When we train with cross validation, this should only be
-    called on the training subjects so the test subjects
-    do not leak into the cutoffs.
-    """
-    num_nodes = matrices.shape[1]
-
-    # only use the upper triangle so each connection is counted once
-    # and the diagonal (region with itself) is skipped
-    upper = np.triu_indices(num_nodes, k=1)
+    # median of positive and of negative correlations across all subjects given.
+    # only call this on training subjects so test data doesn't leak in
+    upper = np.triu_indices(matrices.shape[1], k=1)
     values = np.concatenate([matrix[upper] for matrix in matrices])
 
-    positive = values[values > 0]
-    negative = values[values < 0]
-
     return {
-        "positive": float(np.median(positive)),
-        "negative": float(np.median(negative)),
+        "positive": float(np.median(values[values > 0])),
+        "negative": float(np.median(values[values < 0])),
     }
 
 
-def make_graph(matrix, mask, label):
+def make_node_features(matrix, node_features, mask=None):
+    # identity: one-hot region id
+    # profile: the region's full row of the correlation matrix
+    # split_profile: only the part of that row belonging to this graph
+    if node_features == "identity":
+        return torch.eye(matrix.shape[0], dtype=torch.float32)
+    if node_features == "profile":
+        return torch.tensor(matrix, dtype=torch.float32)
+    if node_features == "split_profile":
+        return torch.tensor(np.where(mask, matrix, 0.0), dtype=torch.float32)
+    raise ValueError(f"Unknown node features {node_features}")
+
+
+def make_graph(matrix, mask, label, node_features="identity"):
     matrix = matrix.copy()
     mask = mask.copy()
     np.fill_diagonal(mask, False)
 
+    # take each pair once, then add both directions
     source, target = np.where(np.triu(mask, k=1))
-
     edges = np.concatenate(
-        [
-            np.stack([source, target]),
-            np.stack([target, source])
-        ],
-        axis=1
+        [np.stack([source, target]), np.stack([target, source])], axis=1
     )
-
-    weights = np.concatenate(
-        [matrix[source, target], matrix[source, target]]
-    )
-
-    edge_index = torch.tensor(edges, dtype=torch.long)
-    edge_weight = torch.tensor(weights, dtype=torch.float32)
-
-    x = torch.eye(matrix.shape[0], dtype=torch.float32)
+    weights = np.concatenate([matrix[source, target], matrix[source, target]])
 
     return Data(
-        x=x,
-        edge_index=edge_index,
-        edge_weight=edge_weight,
-        y=torch.tensor([label], dtype=torch.long)
+        x=make_node_features(matrix, node_features, mask),
+        edge_index=torch.tensor(edges, dtype=torch.long),
+        edge_weight=torch.tensor(weights, dtype=torch.float32),
+        y=torch.tensor([label], dtype=torch.long),
     )
 
 
-def construct_graphs(matrix, label, thresholds=None):
-    # if no cutoffs are given we fall back to the old fixed 0.5
+def construct_graphs(matrix, label, thresholds=None, node_features="identity"):
     if thresholds is None:
         thresholds = FIXED_THRESHOLDS
 
     pos_cut = thresholds["positive"]
     neg_cut = thresholds["negative"]
 
-    regular = make_graph(
-        matrix, matrix != 0, label
-    )
-
-    positive = make_graph(
-        matrix, matrix > 0, label
-    )
-
-    negative = make_graph(
-        matrix, matrix < 0, label
-    )
-
-    high_positive = make_graph(
-        matrix, matrix > pos_cut, label
-    )
-
-    low_positive = make_graph(
-        matrix, (matrix > 0) & (matrix <= pos_cut), label
-    )
-
-    high_negative = make_graph(
-        matrix, matrix < neg_cut, label
-    )
-
-    low_negative = make_graph(
-        matrix, (matrix < 0) & (matrix >= neg_cut), label
-    )
+    def graph(mask):
+        return make_graph(matrix, mask, label, node_features)
 
     return {
-        "regular": [regular],
-        "two_graphs": [positive, negative],
+        "regular": [graph(matrix != 0)],
+        "two_graphs": [graph(matrix > 0), graph(matrix < 0)],
         "four_graphs": [
-            high_positive,
-            low_positive,
-            high_negative,
-            low_negative
-        ]
+            graph(matrix > pos_cut),
+            graph((matrix > 0) & (matrix <= pos_cut)),
+            graph(matrix < neg_cut),
+            graph((matrix < 0) & (matrix >= neg_cut)),
+        ],
     }
 
 
 if __name__ == "__main__":
     matrices, labels, filenames = load_dataset()
-
     thresholds = compute_thresholds(matrices)
 
     print("Median cutoffs from the data")
@@ -140,10 +93,6 @@ if __name__ == "__main__":
 
     for representation, graphs in example.items():
         print("\n", representation)
-
         for i, graph in enumerate(graphs):
-            print(
-                "Graph", i + 1,
-                "| Nodes:", graph.num_nodes,
-                "| Directed edges:", graph.num_edges
-            )
+            print("Graph", i + 1, "| Nodes:", graph.num_nodes,
+                  "| Directed edges:", graph.num_edges)
