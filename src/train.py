@@ -13,14 +13,14 @@ from sklearn.metrics import (
     accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
 )
 
-from load_dataset import load_dataset, load_fc_matrix, DATA_DIR
+from load_dataset import load_dataset, load_fc_matrix, DATA_DIR, ROOT
 from build_graphs import construct_graphs, compute_thresholds, FIXED_THRESHOLDS
 from gnn_model import AlzheimerGNN
 
 
 # AD (label 1) is the positive class
 METRICS = ["accuracy", "precision", "recall", "f1", "auc"]
-RESULTS_DIR = Path("results")
+RESULTS_DIR = ROOT / "results"
 
 
 def set_seed(seed):
@@ -109,6 +109,7 @@ def load_mci_matrices():
 def train_one_fold(train_graphs, train_labels, test_graphs, test_labels, args,
                    extra_pretrain_graphs=None):
     model = AlzheimerGNN(
+        input_dim=train_graphs[0][0].x.size(1),
         representation=args.representation,
         hidden_dim=args.hidden,
         encoder=args.encoder,
@@ -182,9 +183,16 @@ def main():
                         help="add the MCI subjects to the pretraining data")
     parser.add_argument("--shared_encoder", action="store_true",
                         help="one gnn branch shared by all graphs")
+    parser.add_argument("--data_dir", default=None,
+                        help="folder with the connectivity matrices (default: MNMI_AD)")
+    parser.add_argument("--labels", default=None,
+                        help="csv with columns file,label for another dataset")
     args = parser.parse_args()
 
-    matrices, labels, filenames = load_dataset()
+    if args.pretrain_with_mci and args.labels:
+        parser.error("--pretrain_with_mci only works with the MNMI_AD data")
+
+    matrices, labels, filenames = load_dataset(args.data_dir, args.labels)
     mci_matrices = load_mci_matrices() if args.pretrain_with_mci else None
 
     print(f"Representation: {args.representation} | Encoder: {args.encoder} "
@@ -280,6 +288,8 @@ def main():
         name += "_mci"
     if args.shared_encoder:
         name += "_shared"
+    if args.labels:
+        name = f"{Path(args.labels).stem}_{name}"
 
     RESULTS_DIR.mkdir(exist_ok=True)
     output = {

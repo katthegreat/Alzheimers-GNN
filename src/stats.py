@@ -10,7 +10,7 @@ from scipy.stats import wilcoxon, ttest_rel, t as t_distribution
 # cv splits, so fold k always contains the same test subjects.
 # usage: python src/stats.py <run_a> <run_b>   or   python src/stats.py --all-main
 
-RESULTS_DIR = Path("results")
+RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 METRICS = ["accuracy", "auc"]
 
 

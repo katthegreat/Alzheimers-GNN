@@ -1,5 +1,8 @@
 import subprocess
 import sys
+from pathlib import Path
+
+TRAIN = Path(__file__).resolve().parent / "train.py"
 
 EXPERIMENTS = {
     "main": [
@@ -57,11 +60,15 @@ EXPERIMENTS = {
 }
 
 
-groups = sys.argv[1:] or list(EXPERIMENTS)
+# anything after "--" is passed to every run, e.g. a different dataset:
+# python src/experiments.py main -- --data_dir my_data --labels my_data/labels.csv
+argv = sys.argv[1:]
+extra = argv[argv.index("--") + 1:] if "--" in argv else []
+groups = (argv[:argv.index("--")] if "--" in argv else argv) or list(EXPERIMENTS)
 runs = [args for group in groups for args in EXPERIMENTS[group]]
 
 for number, args in enumerate(runs, start=1):
     print(f"\n Experiment {number} of {len(runs)}: {' '.join(args)}")
-    subprocess.run([sys.executable, "src/train.py", *args], check=True)
+    subprocess.run([sys.executable, str(TRAIN), *args, *extra], check=True)
 
 print("\nAll experiments done. Results are in the results folder.")

@@ -11,8 +11,9 @@ from sklearn.metrics import roc_auc_score
 # FC_AD<k>.mat is the k-th AD row of the subject spreadsheet (same for NC).
 # verified: MNMI_AD/ANALYSIS/MMSE_SCORE.mat matches the spreadsheet in this order.
 
-SUBJECT_FILE = Path("data/raw/MNMI_AD/SUBJECT/MNMI_SUBJECT_INFO.xlsx")
-RESULTS_DIR = Path("results")
+ROOT = Path(__file__).resolve().parent.parent
+SUBJECT_FILE = ROOT / "data" / "raw" / "MNMI_AD" / "SUBJECT" / "MNMI_SUBJECT_INFO.xlsx"
+RESULTS_DIR = ROOT / "results"
 AGE_GROUPS = [(0, 70, "under 70"), (70, 80, "70-79"), (80, 200, "80 and over")]
 
 

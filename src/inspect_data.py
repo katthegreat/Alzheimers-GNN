@@ -4,7 +4,8 @@
 from pathlib import Path
 import pandas as pd
 
-data_dir = Path("data/raw/oasis3/scans")
+root = Path(__file__).resolve().parent.parent
+data_dir = root / "data" / "raw" / "oasis3" / "scans"
 files = list(data_dir.glob("MRI-json*/resources/csv/files/*.csv"))
 
 if not files:
@@ -50,7 +51,7 @@ print("Participants:", fmri_scans["subject_id"].nunique())
 print("\nMatching scan descriptions:")
 print(fmri_scans[columns].drop_duplicates().head(20).to_string(index=False))
 
-output = Path("data/processed/potential_fmri_scans.csv")
+output = root / "data" / "processed" / "potential_fmri_scans.csv"
 output.parent.mkdir(parents=True, exist_ok=True)
 fmri_scans.to_csv(output, index=False)
 

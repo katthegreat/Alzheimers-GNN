@@ -13,7 +13,7 @@ from load_dataset import load_dataset
 from build_graphs import compute_thresholds, FIXED_THRESHOLDS
 
 
-RESULTS_DIR = Path("results")
+RESULTS_DIR = Path(__file__).resolve().parent.parent / "results"
 # saved outside the repo by default; override with --out
 FIGURES_DIR = Path.home() / "Downloads" / "poster_figures"
 
@@ -208,7 +208,8 @@ def figure_example(matrices, labels, filenames):
     shown = matrix.copy()
     np.fill_diagonal(shown, np.nan)
     image = ax.imshow(shown, cmap=CORR_CMAP, vmin=-1, vmax=1)
-    ax.set_title("Correlation matrix\n(46 × 46 brain regions)", fontsize=11, color=TEXT)
+    n = matrix.shape[0]
+    ax.set_title(f"Correlation matrix\n({n} × {n} brain regions)", fontsize=11, color=TEXT)
     ax.set_xticks([])
     ax.set_yticks([])
     bar = fig.colorbar(image, ax=ax, fraction=0.046, pad=0.03, ticks=[-1, 0, 1])
@@ -263,7 +264,7 @@ def figure_method(matrices):
     inset.imshow(shown, cmap=CORR_CMAP, vmin=-1, vmax=1)
     inset.set_xticks([])
     inset.set_yticks([])
-    ax.text(1.2, 3.75, "1. Brain connectivity\n(correlations between\n46 regions)",
+    ax.text(1.2, 3.75, f"1. Brain connectivity\n(correlations between\n{matrix.shape[0]} regions)",
             ha="center", va="bottom", fontsize=11, color=TEXT)
 
     ax.text(4.3, 4.75, "2. Split edges by\nsign and strength", ha="center",

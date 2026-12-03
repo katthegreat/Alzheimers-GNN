@@ -1,379 +1,229 @@
-# Alzheimer's GNN Project
+# Signed Functional Connectivity Graphs for Alzheimer's Classification
 
-Gauri Saraf and Gunn Madan
+Gauri Saraf and Gunn Madan · Graph Machine Learning, Fall 2026 (Dr. Esra Akbas)
 
-## What we are doing
+Does splitting brain connections by **sign and strength** help a graph neural network tell Alzheimer's disease (AD) apart from normal controls (NC)?
 
-We are using graph neural networks to classify Alzheimer's disease and normal controls using brain functional connectivity data
+Each brain region is a node and each correlation between two regions is an edge. We compare three graph representations of the same connectivity matrix:
 
-Each brain region is a node and the correlations between regions are the edges
+| Representation | Graphs |
+|---|---|
+| Regular | all correlations |
+| Two graphs | positive, negative |
+| Four graphs | high positive, low positive, high negative, low negative |
 
-We want to compare three ways of representing the brain connections
+Each graph goes through its own GNN branch (GIN by default, GCN as a check). The branch outputs are mean-pooled, concatenated and classified.
 
-1. Regular correlation graph
-2. Positive and negative correlation graphs
-3. Four separate graphs based on correlation strength
+---
 
-For the four graph approach we are using
+## Contents
 
-- High positive r > 0.5
-- Low positive 0 < r <= 0.5
-- High negative r < -0.5
-- Low negative -0.5 <= r < 0
+1. [Quick start](#quick-start)
+2. [Data](#data)
+3. [Running the code](#running-the-code)
+4. [Reproducing the results](#reproducing-the-results)
+5. [Using your own dataset](#using-your-own-dataset)
+6. [Results](#results)
+7. [Project structure](#project-structure)
+8. [References](#references)
 
-We plan to use GCNs and compare the different graph representations for AD vs NC classification
+---
 
-We also plan to use contrastive learning before supervised training
+## Quick start
 
-## Dataset
+Works on macOS, Windows and Linux with Python 3.10 or newer. Everything runs on a normal laptop CPU, no GPU needed.
 
-We originally looked at ADNI and OASIS-3
+```bash
+git clone --recurse-submodules https://github.com/katthegreat/Alzheimers-GNN.git
+cd Alzheimers-GNN
 
-The problem with ADNI was that the main download page mostly gave us raw fMRI scans and other imaging data instead of the precomputed correlation matrices we needed
+python3 -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt
 
-We did not want to spend time preprocessing MRI scans since our project focuses on graph construction and classification
+python src/train.py                    # four graphs, GIN, about 1 to 2 minutes
+```
 
-So I found a GitHub repository called MNMI_AD that contains processed ADNI functional connectivity matrices
+The scripts find the project folder themselves, so they can be run from any directory.
 
-https://github.com/Guoshi-Li/MNMI_AD
+---
 
-This means we are still using data derived from ADNI but we can work directly with the connectivity matrices
+## Data
 
-We still need a second dataset and OASIS-3 is one possibility if we can find precomputed matrices
+**No data is stored in this repository.** ADNI and OASIS-3 do not allow redistribution, so `data/`, `results/` and `figures/` stay on your own computer and are ignored by git.
 
-## Setting up the project
+### MNMI_AD (used for all experiments)
 
-Gunn when you open the project in VS Code make sure you are inside the Alzheimers-GNN folder
+[MNMI_AD](https://github.com/Guoshi-Li/MNMI_AD) provides 46 × 46 functional connectivity matrices computed from ADNI resting-state fMRI: 48 AD, 48 NC and 48 MCI subjects. We classify AD vs NC (96 subjects). MCI is only used as unlabeled data in one pretraining experiment.
 
-Create the virtual environment
+It is linked as a git submodule and downloads into `data/raw/MNMI_AD` when you clone with `--recurse-submodules`. If the folder is empty:
 
-python3.11 -m venv .venv
+```bash
+git submodule update --init --recursive
+```
 
-Activate it on Mac
+| File | Used for |
+|---|---|
+| `DATA/FC/FC_AD*.mat`, `FC_NC*.mat` | connectivity matrices (AD = 1, NC = 0) |
+| `DATA/FC/FC_MCI*.mat` | unlabeled pretraining data (optional) |
+| `SUBJECT/MNMI_SUBJECT_INFO.xlsx` | age, sex and MMSE |
 
-source .venv/bin/activate
-
-For Windows PowerShell
-
-.venv\Scripts\Activate.ps1
-
-The terminal should show (.venv) when it is activated
-
-Install the packages
-
-python -m pip install numpy pandas scipy openpyxl
-
-numpy is for working with matrices
-
-pandas is for reading participant information
-
-scipy is for loading MATLAB files
-
-openpyxl is for reading Excel spreadsheets
-
-We will install PyTorch and PyTorch Geometric when we start working on the GNN model
-
-## Downloading the dataset
-
-Run these commands from the main project folder
-
-mkdir -p data/raw
-
-git clone https://github.com/Guoshi-Li/MNMI_AD.git data/raw/MNMI_AD
-
-This downloads the dataset into data/raw/MNMI_AD
-
-To check the downloaded files
-
-ls data/raw/MNMI_AD
-
-The main folders are
-
-DATA
-SUBJECT
-MNMI
-ANALYSIS
-OUTPUT
-
-Inside DATA there are three folders
-
-FC contains functional connectivity matrices
-
-SC contains structural connectivity matrices
-
-BOLD contains brain activity time series
-
-We are mainly using FC
-
-To see the FC files
-
-find data/raw/MNMI_AD/DATA/FC -type f | head -20
-
-Some of the files are
-
-FC_AD19.mat
-FC_AD31.mat
-FC_NC7.mat
-FC_NC12.mat
-FC_MCI11.mat
-
-AD means Alzheimer's disease
-
-NC means normal control
-
-MCI means mild cognitive impairment
-
-For now we are focusing on AD and NC
-
-## Participant information
-
-The participant spreadsheet is located at
-
-data/raw/MNMI_AD/SUBJECT/MNMI_SUBJECT_INFO.xlsx
-
-I checked the spreadsheet using pandas
-
-It has 144 rows and 15 columns
-
-Some useful columns are
-
-PTID for participant ID
-
-DX for diagnosis
-
-AGE for age
-
-SEX for sex
-
-MMSE for cognitive assessment score
-
-SCAN_DATE for scan date
-
-We plan to use NC as 0 and AD as 1
-
-We still need to verify how the matrix filenames match the participant IDs
-
-## Checking the correlation matrices
-
-I loaded one of the FC files using scipy
-
-The file was FC_AD19.mat
-
-The output was
-
-Variable name FC
-
-Shape 46 x 46
-
-Data type float64
-
-Minimum value -0.6161
-
-Maximum value 1.0
-
-Contains negative values True
-
-Symmetric True
-
-Diagonal values 1
-
-This means the file contains a 46 x 46 connectivity matrix with both positive and negative values
-
-The 46 rows and columns represent 46 brain regions
-
-The matrix is symmetric because the correlation between region A and B is the same as B and A
-
-This is the type of data we need for our graph construction code
-
-We have only checked one matrix so far and still need to validate the others
-
-## Code so far
-
-The main files are
-
-src/inspect_data.py
-
-src/graph_construction.py
-
-inspect_data.py was used during the initial dataset investigation
-
-graph_construction.py currently tests how we separate a correlation matrix into four graphs
-
-I tested the graph construction code using a small example with five brain regions
-
-To run it
-
-python src/graph_construction.py
-
-The output showed
-
-High positive graph 6 directed edges
-
-Low positive graph 4 directed edges
-
-High negative graph 4 directed edges
-
-Low negative graph 6 directed edges
-
-The edge indices show which brain regions are connected
-
-The edge weights contain the correlation values
-
-For example 0.8 goes into the high positive graph and -0.7 goes into the high negative graph
-
-The code worked with the example matrix
-
-We have not connected the real MNMI_AD matrices to the graph construction script yet
-
-## Loading an actual FC matrix
-
-Gunn you can test one of the real matrices using this code in Python
-
-from scipy.io import loadmat
-import numpy as np
-
-data = loadmat("data/raw/MNMI_AD/DATA/FC/FC_AD19.mat")
-
-matrix = data["FC"]
-
-print(matrix.shape)
-print(np.min(matrix))
-print(np.max(matrix))
-print(np.any(matrix < 0))
-print(np.allclose(matrix, matrix.T))
-
-This checks the matrix dimensions and whether it contains positive and negative correlations
-
-## What we have done so far
-
-- Set up the project folders and virtual environment
-- Installed the basic Python packages
-- Looked through OASIS-3 and ADNI
-- Found the MNMI_AD processed dataset
-- Downloaded the MNMI_AD repository
-- Found the functional connectivity files
-- Loaded the participant spreadsheet
-- Confirmed that one FC matrix is 46 x 46
-- Confirmed that the matrix contains negative correlations
-- Tested the four graph construction approach using an example matrix
-
-## What we need to do next
-
-1. Check all FC files to make sure they have valid matrices
-2. Confirm the number of AD and NC participants
-3. Verify how the matrix files match participant information
-4. Update graph_construction.py to use the real FC matrices
-5. Create graph data objects for PyTorch Geometric
-6. Implement the regular graph and positive negative graph baselines
-7. Implement the four graph GCN model
-8. Add contrastive pretraining
-9. Train and evaluate the models
-10. Find a second dataset with precomputed connectivity matrices
-11. Compare the results across the graph representations and datasets
-
-The main thing completed so far is finding usable functional connectivity data and testing the graph construction logic
-
-We have not trained the actual GNN yet
-
-## Raw data setup
-
-Gunn this is how I organized the raw data folders and where everything came from
-
-The raw data is stored inside data/raw
-
-data/raw/
-    adni/
-    oasis3/
-    MNMI_AD/
-
-### ADNI
-
-I first looked through the ADNI website for functional connectivity data
-
-https://adni.loni.usc.edu/
-
-I checked the imaging data and study files but most of what I found was raw fMRI data or other imaging information instead of the complete correlation matrices we needed
-
-I kept the adni folder in our project but it is currently empty
-
-We are still using ADNI derived data through the MNMI_AD repository
+`FC_AD1.mat` is the first AD row of the spreadsheet, `FC_AD2.mat` the second, and so on (same for NC). This was checked against the MMSE scores in `ANALYSIS/MMSE_SCORE.mat`.
 
 ### OASIS-3
 
-I also looked through OASIS-3 for resting state fMRI and connectivity data
+OASIS-3 only releases resting-state fMRI as raw scans, with no connectivity matrices, so it is not used for training. `src/inspect_data.py` lists candidate fMRI scans from the OASIS-3 metadata. Access requires your own approval from the dataset provider.
 
-https://sites.wustl.edu/oasisbrains/
+---
 
-I downloaded the available scan metadata and clinical files into data/raw/oasis3
+## Running the code
 
-The folder contains information such as
+Check the data and the graphs:
 
-- MRI scan information
-- Demographics
-- Cognitive assessments
-- Clinical diagnoses
-- Health history
-- Data dictionaries
+```bash
+python src/load_dataset.py         # 96 subjects, 48 AD / 48 NC
+python src/validate_graphs.py      # symmetry, value range, empty graphs, edge counts
+python src/build_graphs.py         # the three representations for one subject
+python src/gnn_model.py            # model sizes for every encoder and representation
+```
 
-The local OASIS-3 folder is around 36 MB
+Train and evaluate (5-fold cross-validation, repeated 3 times):
 
-I also made a CSV called potential_fmri_scans.csv inside data/processed while checking which scans might be useful
+```bash
+python src/train.py --representation four_graphs --encoder gin
+```
 
-We still do not have precomputed OASIS-3 functional connectivity matrices
+| Option | Values | Default |
+|---|---|---|
+| `--representation` | `regular`, `two_graphs`, `four_graphs` | `four_graphs` |
+| `--encoder` | `gin`, `gcn`, `gine` | `gin` |
+| `--cutoff` | `median`, `fixed` (\|r\| = 0.5) | `median` |
+| `--layers` | number of GNN layers | `2` |
+| `--hidden` | hidden size | `32` |
+| `--node_features` | `identity`, `profile`, `split_profile` | `identity` |
+| `--shared_encoder` | one branch shared by all graphs | off |
+| `--pretrain_epochs` | contrastive pretraining epochs (GraphCL style) | `0` |
+| `--pretrain_with_mci` | add MCI subjects to pretraining | off |
+| `--repeats` | cross-validation repeats | `3` |
+| `--data_dir`, `--labels` | use another dataset (see below) | MNMI_AD |
 
-To get the OASIS-3 files you will need to use the original dataset provider and follow their access instructions
+Each run prints accuracy, precision, recall, F1 and AUC (mean ± standard deviation over the test folds) and saves fold scores and per-subject predictions to `results/`.
 
-### MNMI_AD
+**Median cutoff.** The proposal split at |r| = 0.5, but that left the high negative graph empty for 36 of 96 subjects. The default cutoff is now the median positive and median negative correlation of the training subjects in each fold (about r > 0.385 and r < -0.136), so test subjects never influence it.
 
-Since I could not find the precomputed correlation matrices directly through ADNI I found this GitHub repository
+---
 
-https://github.com/Guoshi-Li/MNMI_AD
+## Reproducing the results
 
-This has processed ADNI brain connectivity data
+```bash
+python src/experiments.py                # everything, about 1.5 to 2 hours on a laptop
+python src/experiments.py main cutoff    # or only some groups
+```
 
-I downloaded it with
+| Group | What it runs |
+|---|---|
+| `main` | 3 representations × GIN and GCN |
+| `cutoff` | four graphs with the fixed 0.5 cutoff |
+| `size` | regular models with about as many parameters as the four-graph models |
+| `depth` | 1 and 3 GNN layers |
+| `shared` | one encoder shared by all graphs |
+| `features` | connection-profile node features |
+| `split_features` | each branch only gets its part of the connection profile |
+| `pretrain` | contrastive pretraining |
+| `pretrain_mci` | pretraining with the MCI subjects added |
+| `repeats10` | `main` with 10 repeats (50 test folds) |
 
-mkdir -p data/raw
+Then:
 
-git clone https://github.com/Guoshi-Li/MNMI_AD.git data/raw/MNMI_AD
+```bash
+python src/visuals.py                                   # figures and tables
+python src/stats.py --all-main --suffix _repeats10      # significance tests
+python src/demographics.py four_graphs_gin_median_repeats10
+```
 
-The main folders are
+- `visuals.py` saves to `~/Downloads/poster_figures` (change with `--out <folder>`).
+- `stats.py` compares runs fold by fold with the Wilcoxon test, the paired t-test and the corrected resampled t-test (Nadeau and Bengio). All runs share the same seeds, so their folds line up.
+- `demographics.py` checks age and sex balance and breaks results down by sex and age group.
 
-DATA/FC
-DATA/SC
-DATA/BOLD
-SUBJECT
+Long runs on a Mac: put `caffeinate -i` in front of the command so the laptop does not sleep.
 
-FC contains the functional connectivity matrices we need
+Results can differ by about 1 to 2% between machines because of floating point differences between PyTorch builds.
 
-SC contains structural connectivity data
+---
 
-BOLD contains brain activity time series
+## Using your own dataset
 
-SUBJECT contains participant information
+Any set of square connectivity matrices works, of any size.
 
-The MNMI_AD folder is around 40 MB
+1. Put one matrix per subject in a folder as `.mat`, `.npy`, `.csv` or `.txt`.
+2. Add a `labels.csv` with one row per subject (1 = patient, 0 = control):
 
-I checked one matrix called FC_AD19.mat and confirmed it was a 46 by 46 matrix with positive and negative correlation values
+```
+file,label
+sub001.npy,1
+sub002.npy,0
+```
 
-We are going to use the FC matrices to construct our graphs
+3. Run with `--labels` (and `--data_dir` if the matrices are in a different folder from the labels file):
 
-### Getting the raw data on your computer
+```bash
+python src/train.py --labels path/to/labels.csv
+python src/experiments.py main -- --labels path/to/labels.csv
+```
 
-Gunn after cloning our project make sure you are inside the main project folder
+The number of brain regions, the cutoffs and the model input size are all taken from the data. Result files get the labels file name as a prefix, so they never overwrite the MNMI_AD results.
 
-mkdir -p data/raw/adni data/raw/oasis3
+---
 
-If MNMI_AD is included as a Git submodule run
+## Results
 
-git submodule update --init --recursive
+AD vs NC, 96 subjects, median cutoff, 5-fold cross-validation × 3 repeats:
 
-Otherwise if the MNMI_AD folder is not already there run
+| Representation | GIN accuracy | GIN AUC | GCN accuracy | GCN AUC |
+|---|---|---|---|---|
+| Regular | 48.9% | 0.50 | 53.8% | 0.85 |
+| Two graphs | 63.9% | 0.67 | 68.8% | 0.80 |
+| Four graphs | **68.7%** | **0.73** | **75.3%** | 0.83 |
 
-git clone https://github.com/Guoshi-Li/MNMI_AD.git data/raw/MNMI_AD
+- Four graphs beat the regular graph significantly with both encoders (corrected t-test, 10 repeats). Four vs two graphs is higher on average but not significant.
+- With one shared encoder (8,866 parameters vs 5,794 for regular), four graphs reach 72.6% with GIN, so the gain is not just model size.
+- The pattern holds with 1, 2 and 3 GNN layers. Fixed and median cutoffs perform about the same.
+- With connection-profile node features, all three representations score about 64 to 68%.
+- Contrastive pretraining gave no significant improvement.
+- AD and NC are balanced in age and sex. Accuracy is similar for men and women but lower for subjects aged 80 and over.
 
-For OASIS-3 you will need to download the files through your own authorized dataset access
+---
 
-The raw data is not included directly in our public GitHub repository because the research datasets may have redistribution restrictions
+## Project structure
 
-This way we can share our code publicly while keeping the dataset downloads separate
+```
+Alzheimers-GNN/
+├── src/
+│   ├── load_dataset.py        loads matrices and labels (MNMI_AD or your own data)
+│   ├── build_graphs.py        median cutoffs and the three graph representations
+│   ├── validate_graphs.py     checks every subject's graphs
+│   ├── gnn_model.py           GIN / GCN / GINE encoders and the multi-branch model
+│   ├── train.py               cross-validated training and evaluation
+│   ├── experiments.py         runs all experiments
+│   ├── stats.py               paired significance tests
+│   ├── demographics.py        age and sex balance, results by subgroup
+│   ├── visuals.py             figures and results tables
+│   ├── graph_construction.py  early four-graph prototype on a toy matrix
+│   └── inspect_data.py        lists candidate OASIS-3 fMRI scans
+├── data/                      local only
+│   └── raw/MNMI_AD/           git submodule
+├── results/                   local only, one json per run
+├── requirements.txt
+└── README.md
+```
+
+---
+
+## References
+
+- G. Shi et al. Contrastive Hierarchical Augmentation Learning for Modeling Cognitive and Multimodal Brain Network. IEEE TCSS, 2025.
+- Y. You et al. Graph Contrastive Learning with Augmentations. NeurIPS, 2020.
+- C. Nadeau and Y. Bengio. Inference for the Generalization Error. Machine Learning, 2003.
+- MNMI_AD: https://github.com/Guoshi-Li/MNMI_AD
+- ADNI: https://adni.loni.usc.edu/
+- OASIS-3: https://sites.wustl.edu/oasisbrains/

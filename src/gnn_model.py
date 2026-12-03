@@ -62,7 +62,7 @@ class GraphEncoder(nn.Module):
 
 class AlzheimerGNN(nn.Module):
     def __init__(self, representation="regular", hidden_dim=32, encoder="gin",
-                 num_layers=2, shared_encoder=False):
+                 num_layers=2, shared_encoder=False, input_dim=46):
         super().__init__()
 
         if representation not in GRAPH_COUNTS:
@@ -77,7 +77,8 @@ class AlzheimerGNN(nn.Module):
         self.shared_encoder = shared_encoder
         num_encoders = 1 if shared_encoder else self.num_graphs
         self.encoders = nn.ModuleList([
-            GraphEncoder(hidden_dim=hidden_dim, encoder=encoder, num_layers=num_layers)
+            GraphEncoder(input_dim=input_dim, hidden_dim=hidden_dim, encoder=encoder,
+                         num_layers=num_layers)
             for _ in range(num_encoders)
         ])
 
@@ -112,7 +113,8 @@ if __name__ == "__main__":
 
     for encoder in ENCODER_TYPES:
         for representation, graphs in example.items():
-            model = AlzheimerGNN(representation, encoder=encoder)
+            model = AlzheimerGNN(representation, encoder=encoder,
+                                 input_dim=matrices.shape[1])
             output = model(graphs)
             num_params = sum(p.numel() for p in model.parameters())
             print(f"{encoder:4s} | {representation:11s}",
